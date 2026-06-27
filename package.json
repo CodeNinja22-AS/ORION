@@ -1,0 +1,15 @@
+{
+  "name": "orion-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "core",
+    "plugins/*",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "start": "npm run start --workspace=core",
+    "dev": "npm run dev --workspaces"
+  }
+}
