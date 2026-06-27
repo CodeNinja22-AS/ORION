@@ -17,7 +17,7 @@ export class ObsidianKnowledgeProvider implements IProvider {
   public status: 'ACTIVE' | 'DISABLED' | 'UNAVAILABLE' = 'UNAVAILABLE';
   public stats: ProviderStats = { executionCount: 0, failureCount: 0, averageRuntimeMs: 0 };
   
-  private vaultPath = '/home/goodguy/Documents/SecondBrain';
+  private vaultPath = process.env.KNOWLEDGE_VAULT_PATH || '/tmp/obsidian-vault';
 
   public async initialize(): Promise<void> {
     console.log(`[ObsidianKnowledgeProvider] Initializing...`);
