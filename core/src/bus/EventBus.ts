@@ -1,0 +1,51 @@
+import { EventEmitter } from 'events';
+import { OrionEvent } from '../interfaces/IPlugin';
+
+/**
+ * Central Event Bus for the O.R.I.O.N. Platform.
+ * All modules communicate via this bus to ensure loose coupling.
+ */
+export class EventBus {
+  private static instance: EventBus;
+  private emitter: EventEmitter;
+
+  private constructor() {
+    this.emitter = new EventEmitter();
+    // Increase limit for a large number of plugins
+    this.emitter.setMaxListeners(100);
+  }
+
+  public static getInstance(): EventBus {
+    if (!EventBus.instance) {
+      EventBus.instance = new EventBus();
+    }
+    return EventBus.instance;
+  }
+
+  /**
+   * Publish an event to the bus.
+   * @param event The OrionEvent to dispatch.
+   */
+  public publish(event: OrionEvent): void {
+    console.log(`[EventBus] Emitting ${event.type} from ${event.source}`);
+    this.emitter.emit(event.type, event);
+  }
+
+  /**
+   * Subscribe to a specific event type.
+   * @param eventType The type of event to listen for.
+   * @param callback The function to handle the event.
+   */
+  public subscribe(eventType: string, callback: (event: OrionEvent) => void): void {
+    this.emitter.on(eventType, callback);
+  }
+
+  /**
+   * Unsubscribe from a specific event type.
+   * @param eventType The type of event to stop listening for.
+   * @param callback The function to remove.
+   */
+  public unsubscribe(eventType: string, callback: (event: OrionEvent) => void): void {
+    this.emitter.off(eventType, callback);
+  }
+}

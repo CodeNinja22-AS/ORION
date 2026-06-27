@@ -1,0 +1,147 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Workspace {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  settings    Json?
+  
+  scopes      Scope[]
+  assets      Asset[]
+  findings    Finding[]
+  reports     Report[]
+  eventLogs   EventLog[]
+}
+
+model Scope {
+  id          String    @id @default(uuid())
+  workspaceId String
+  type        String    // DOMAIN, IP_RANGE, URL, CIDR
+  value       String
+  isExcluded  Boolean   @default(false)
+  
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Asset {
+  id          String    @id @default(uuid())
+  workspaceId String
+  type        String    // DOMAIN, IP, SERVICE, etc.
+  value       String
+  firstSeen   DateTime  @default(now())
+  lastSeen    DateTime  @updatedAt
+  tags        String[]
+  metadata    Json?     // Extensible for any tool output
+  
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  findings    Finding[]
+  services    Service[]
+  hosts       Host[]
+}
+
+model Host {
+  id          String    @id @default(uuid())
+  assetId     String
+  ip          String
+  os          String?
+  metadata    Json?
+  
+  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Service {
+  id          String    @id @default(uuid())
+  assetId     String
+  port        Int
+  protocol    String
+  name        String?
+  state       String?
+  version     String?
+  metadata    Json?
+  
+  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  technologies Technology[]
+}
+
+model Technology {
+  id          String    @id @default(uuid())
+  serviceId   String
+  name        String
+  version     String?
+  category    String?
+  
+  service     Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+}
+
+model Finding {
+  id          String    @id @default(uuid())
+  workspaceId String
+  assetId     String?
+  title       String
+  description String
+  severity    String    // CRITICAL, HIGH, MEDIUM, LOW, INFO
+  status      String    @default("OPEN")
+  sourceModule String
+  createdAt   DateTime  @default(now())
+  metadata    Json?
+  
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  asset       Asset?    @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  evidence    Evidence[]
+}
+
+model Evidence {
+  id          String    @id @default(uuid())
+  findingId   String
+  type        String    // TEXT, IMAGE, REQUEST, RESPONSE
+  content     String
+  
+  finding     Finding   @relation(fields: [findingId], references: [id], onDelete: Cascade)
+}
+
+model Report {
+  id          String    @id @default(uuid())
+  workspaceId String
+  title       String
+  format      String    // HTML, PDF, JSON, CSV
+  generatedAt DateTime  @default(now())
+  contentUri  String
+  
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Plugin {
+  id          String    @id
+  name        String
+  version     String
+  type        String
+  status      String    @default("INACTIVE")
+  config      Json?
+}
+
+model EventLog {
+  id          String    @id @default(uuid())
+  workspaceId String?
+  eventType   String
+  source      String
+  payload     Json?
+  timestamp   DateTime  @default(now())
+  
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+}
+
+model Configuration {
+  key         String    @id
+  value       Json
+  updatedAt   DateTime  @updatedAt
+}
