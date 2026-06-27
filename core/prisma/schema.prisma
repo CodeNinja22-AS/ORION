@@ -1,5 +1,5 @@
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -14,7 +14,7 @@ model Workspace {
   status      String   @default("ACTIVE")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  settings    Json?
+  settings    String?
   
   scopes      Scope[]
   assets      Asset[]
@@ -40,8 +40,8 @@ model Asset {
   value       String
   firstSeen   DateTime  @default(now())
   lastSeen    DateTime  @updatedAt
-  tags        String[]
-  metadata    Json?     // Extensible for any tool output
+  tags        String?
+  metadata    String?     // Extensible for any tool output
   
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   findings    Finding[]
@@ -54,7 +54,7 @@ model Host {
   assetId     String
   ip          String
   os          String?
-  metadata    Json?
+  metadata    String?
   
   asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
 }
@@ -67,7 +67,7 @@ model Service {
   name        String?
   state       String?
   version     String?
-  metadata    Json?
+  metadata    String?
   
   asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
   technologies Technology[]
@@ -93,7 +93,7 @@ model Finding {
   status      String    @default("OPEN")
   sourceModule String
   createdAt   DateTime  @default(now())
-  metadata    Json?
+  metadata    String?
   
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   asset       Asset?    @relation(fields: [assetId], references: [id], onDelete: SetNull)
@@ -126,7 +126,7 @@ model Plugin {
   version     String
   type        String
   status      String    @default("INACTIVE")
-  config      Json?
+  config      String?
 }
 
 model EventLog {
@@ -134,7 +134,7 @@ model EventLog {
   workspaceId String?
   eventType   String
   source      String
-  payload     Json?
+  payload     String?
   timestamp   DateTime  @default(now())
   
   workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
@@ -142,6 +142,6 @@ model EventLog {
 
 model Configuration {
   key         String    @id
-  value       Json
+  value       String
   updatedAt   DateTime  @updatedAt
 }

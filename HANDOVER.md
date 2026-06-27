@@ -33,7 +33,6 @@ Capabilities define *what* the platform can do, decoupled from the underlying to
 * **DNS_INTELLIGENCE**: Subdomain enumeration and DNS record parsing. (Status: Implemented; Providers: Amass)
 * **WEB_CONTENT_DISCOVERY**: Fuzzing for hidden directories and files. (Status: Implemented; Providers: Nuclei, Ffuf)
 * **HTTP_ANALYSIS**: Analyzing headers and specific web vulnerabilities. (Status: Implemented; Providers: Nuclei)
-* **KNOWLEDGE_SEARCH**: Indexing markdown documentation and notes. (Status: Implemented; Providers: ObsidianKnowledgeProvider)
 
 ---
 
@@ -47,7 +46,6 @@ Providers are wrappers that implement `IProvider`. They are dependent on the hos
 | **OWASP Amass** | Asset/DNS | `child_process.exec` | `amass` binary | Active/Configured |
 | **PD Nuclei** | Web Content | `child_process.exec` | `nuclei` binary | Active/Configured |
 | **Ffuf Fuzzer** | Content Disc. | `child_process.exec` | `ffuf` binary | Active/Configured |
-| **Obsidian Indexer**| Knowledge | File System | `/Documents/SecondBrain` | Active/Configured |
 
 > **IMPORTANT PORTABILITY NOTE:** If migrating to Windows or macOS, ensure `nmap`, `amass`, `nuclei`, and `ffuf` are in the system `$PATH`, or the Provider `healthCheck()` will gracefully disable them.
 
@@ -69,9 +67,7 @@ Providers are wrappers that implement `IProvider`. They are dependent on the hos
 ### Secrets & Configuration
 Do **NOT** hardcode secrets. All API keys (e.g., for Amass config or future AI providers) must be passed via environment variables (`.env` file) or fetched via the future `ConfigurationManager`.
 
-### Absolute Paths
-The `ObsidianKnowledgeProvider` currently hardcodes the `/home/goodguy/Documents/SecondBrain` path. 
-* **Action Required:** Update this provider to read from `process.env.KNOWLEDGE_VAULT_PATH` before deploying to another machine.
+
 
 ### Core Lifecycle Verification
 Every integration correctly follows the architecture:

@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+:root {
+  --background: #0e0e0f;
+  --foreground: #e5e2e3;
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: #131314;
+  --color-surface-dim: #131314;
+  --color-surface-bright: #39393a;
+  --color-surface-container-lowest: #0e0e0f;
+  --color-surface-container-low: #1c1b1c;
+  --color-surface-container: #201f20;
+  --color-surface-container-high: #2a2a2b;
+  --color-surface-container-highest: #353436;
+  --color-on-surface: #e5e2e3;
+  --color-outline: #849495;
+  --color-primary: #e9feff;
+  --color-on-primary: #003739;
+  --color-primary-container: #00f5ff;
+  --color-on-primary-container: #006c71;
+  --color-secondary: #ffb3b2;
+  --color-on-secondary: #680012;
+  --color-secondary-container: #ff525c;
+  --color-on-secondary-container: #5b000f;
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), sans-serif;
+  overflow-x: hidden;
+}
+
+@keyframes slow-pan {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.bg-mesh {
+  background: radial-gradient(circle at 15% 50%, rgba(0, 245, 255, 0.08) 0%, transparent 50%),
+              radial-gradient(circle at 85% 30%, rgba(255, 82, 92, 0.06) 0%, transparent 50%);
+  background-size: 200% 200%;
+  animation: slow-pan 15s ease infinite;
+}
+
+.glass-panel {
+  background: rgba(20, 20, 22, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+}
+
+.glow-text {
+  text-shadow: 0 0 10px rgba(0, 245, 255, 0.5);
+}
+
+.glow-text-error {
+  text-shadow: 0 0 10px rgba(255, 82, 92, 0.5);
+}

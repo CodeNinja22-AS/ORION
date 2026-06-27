@@ -3,8 +3,18 @@ export interface PluginContext {
   config: Record<string, any>;
 }
 
+export enum OrionEventType {
+  SYSTEM_READY = 'SYSTEM_READY',
+  SYSTEM_SHUTDOWN = 'SYSTEM_SHUTDOWN',
+  TASK_QUEUED = 'TASK_QUEUED',
+  TASK_COMPLETED = 'TASK_COMPLETED',
+  TASK_FAILED = 'TASK_FAILED',
+  ASSET_DISCOVERED = 'ASSET_DISCOVERED',
+  FINDING_REPORTED = 'FINDING_REPORTED'
+}
+
 export interface OrionEvent {
-  type: string;
+  type: OrionEventType | string;
   payload: any;
   timestamp: Date;
   source: string;

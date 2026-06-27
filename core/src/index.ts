@@ -1,23 +1,33 @@
 import { IPlugin, PluginContext, OrionEvent } from './interfaces/IPlugin';
+import { ApiServer } from './api/ApiServer';
+import { ExecutionEngine } from './execution/ExecutionEngine';
+import { logger } from './utils/Logger';
+import { EventBus } from './bus/EventBus';
 
 class OrionCore {
   private plugins: Map<string, IPlugin> = new Map();
+  private api: ApiServer;
+  private eventBus: EventBus;
 
   constructor() {
-    console.log('O.R.I.O.N. Core Engine Initializing...');
+    logger.info('O.R.I.O.N. Core Engine Initializing...');
+    this.api = new ApiServer();
+    this.eventBus = EventBus.getInstance();
+    
+    // Initialize Execution Engine
+    ExecutionEngine.getInstance();
+  }
+
+  public async start() {
+    await this.api.start(3000);
+    logger.info('O.R.I.O.N. Core is fully running.');
   }
 
   public async registerPlugin(plugin: IPlugin, context: PluginContext) {
-    console.log(`Registering plugin: ${plugin.name} (${plugin.version})`);
+    logger.info(`Registering plugin: ${plugin.name} (${plugin.version})`);
     await plugin.initialize(context);
     this.plugins.set(plugin.id, plugin);
     await plugin.start();
-  }
-
-  // Placeholder for the Event Bus Publisher
-  public publishEvent(event: OrionEvent) {
-    console.log(`[EVENT BUS] Dispatched ${event.type} from ${event.source}`);
-    // Route to subscribed plugins...
   }
 }
 
@@ -26,5 +36,8 @@ export default OrionCore;
 // Bootstrap
 if (require.main === module) {
   const core = new OrionCore();
-  console.log('O.R.I.O.N. Core is running.');
+  core.start().catch((err) => {
+    logger.error('Failed to start O.R.I.O.N. Core', err);
+    process.exit(1);
+  });
 }

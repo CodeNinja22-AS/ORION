@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events';
-import { OrionEvent } from '../interfaces/IPlugin';
+import { OrionEvent, OrionEventType } from '../interfaces/IPlugin';
 
 /**
  * Central Event Bus for the O.R.I.O.N. Platform.
