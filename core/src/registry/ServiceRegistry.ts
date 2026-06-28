@@ -35,4 +35,12 @@ export class ServiceRegistry {
     }
     return service as T;
   }
+
+  public get<T>(name: string): T | undefined {
+    return this.services.get(name);
+  }
+
+  public getAllPlugins(): any[] {
+    return Array.from(this.services.values());
+  }
 }

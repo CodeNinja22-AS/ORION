@@ -1,93 +1,101 @@
-import { IProvider, ProviderMetadata, ProviderStats } from '../IProvider';
+import { IPlugin, PluginContext, OrionEvent, OrionEventType } from '../../interfaces/IPlugin';
 import { EventBus } from '../../bus/EventBus';
-import { OrionEvent, OrionEventType } from '../../interfaces/IPlugin';
-import { Capability } from '../../capabilities/CapabilityRegistry';
+import { spawn } from 'child_process';
+import readline from 'readline';
 
-export class NmapProvider implements IProvider {
-  metadata: ProviderMetadata = {
-    id: 'provider-nmap-01',
-    displayName: 'Nmap Discovery',
-    version: '1.0.0',
-    description: 'Simulates Nmap network discovery and port scanning',
-    author: 'O.R.I.O.N. Team',
-    priority: 10
-  };
-  
-  capabilities: Capability[] = [Capability.PORT_SERVICE_DISCOVERY];
-  
-  stats: ProviderStats = {
-    executionCount: 0,
-    failureCount: 0,
-    averageRuntimeMs: 0
-  };
-  
-  status: 'ACTIVE' | 'DISABLED' | 'UNAVAILABLE' = 'ACTIVE';
+export class NmapProvider implements IPlugin {
+  public id = 'nmap-discovery';
+  public name = 'Nmap Discovery';
+  public version = '1.0.0';
+  public type = 'DISCOVERY' as const;
 
-  async initialize(): Promise<void> {
-    console.log(`[NmapProvider] Initialized v${this.metadata.version}`);
+  private eventBus = EventBus.getInstance();
+
+  async initialize(context: PluginContext): Promise<void> {
+    console.log(`[NmapProvider] Initialized`);
   }
 
-  async healthCheck(): Promise<boolean> {
-    return this.status === 'ACTIVE';
+  async start(): Promise<void> {
+    console.log(`[NmapProvider] Started`);
   }
 
-  validateConfig(config: Record<string, any>): boolean {
-    return true;
+  async stop(): Promise<void> {
+    console.log(`[NmapProvider] Stopped`);
   }
 
-  async cancel(): Promise<void> {
-    console.log(`[NmapProvider] Cancelled.`);
+  getSupportedEvents(): string[] {
+    return [];
   }
 
-  async cleanup(): Promise<void> {
-    console.log(`[NmapProvider] Cleaned up.`);
+  async handleEvent(event: OrionEvent): Promise<void> {}
+
+  private validateTarget(target: string): boolean {
+    // Basic regex for IPv4 or hostname
+    const regex = /^[a-zA-Z0-9.-]+$/;
+    return regex.test(target);
   }
 
-  async execute(context: Record<string, any>): Promise<any> {
-    const target = context.target || '127.0.0.1';
-    console.log(`[NmapProvider] Initiating mock scan against target: ${target}...`);
+  async execute(config: Record<string, any>): Promise<any> {
+    const target = config.target;
+    if (!target) throw new Error('Target is required');
+    if (!this.validateTarget(target)) throw new Error('Invalid target format');
+
+    console.log(`[NmapProvider] Initiating real scan against target: ${target}...`);
     
-    // Simulate scan delay
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    return new Promise((resolve, reject) => {
+      // Unprivileged TCP connect scan (-sT), fast mode (-F), grepable output (-oG -)
+      const nmapProcess = spawn('nmap', ['-sT', '-F', '-oG', '-', target]);
+      const findings: any[] = [];
+      const rl = readline.createInterface({ input: nmapProcess.stdout });
 
-    const mockFindings = [
-      {
-        port: 22,
-        service: 'ssh',
-        version: 'OpenSSH 7.2p2 Ubuntu 4ubuntu2.10',
-        vulnerability: 'Possible CVE-2018-15473 (User Enumeration)',
-      },
-      {
-        port: 80,
-        service: 'http',
-        version: 'Apache httpd 2.4.18 ((Ubuntu))',
-        vulnerability: 'Outdated server version',
-      }
-    ];
+      rl.on('line', (line) => {
+        // Send raw output for AI Feed stream
+        this.eventBus.publish({
+          type: OrionEventType.FINDING_REPORTED,
+          timestamp: new Date(),
+          source: this.id,
+          payload: { target, log: line }
+        });
 
-    console.log(`[NmapProvider] Scan complete. Found ${mockFindings.length} open ports/services.`);
-
-    this.stats.executionCount++;
-
-    const eventBus = EventBus.getInstance();
-    
-    // Emit findings to the bus
-    for (const finding of mockFindings) {
-      const event: OrionEvent = {
-        type: OrionEventType.FINDING_REPORTED,
-        timestamp: new Date(),
-        source: this.metadata.displayName,
-        payload: {
-          target: target,
-          finding: finding
+        // Parse grepable output for actual findings
+        if (line.includes('Ports:')) {
+          const portsMatch = line.match(/Ports: (.*)/);
+          if (portsMatch && portsMatch[1]) {
+            const portsData = portsMatch[1].split(', ');
+            for (const p of portsData) {
+              const [port, state, protocol, owner, service, rpc, version] = p.split('/');
+              if (state === 'open') {
+                findings.push({ port, service, version });
+                
+                this.eventBus.publish({
+                  type: OrionEventType.ASSET_DISCOVERED,
+                  timestamp: new Date(),
+                  source: this.id,
+                  payload: {
+                    target,
+                    port,
+                    service,
+                    version
+                  }
+                });
+              }
+            }
+          }
         }
-      };
-      eventBus.publish(event);
-    }
+      });
 
-    return {
-      status: 'success',
-      findings: mockFindings
-    };
+      nmapProcess.stderr.on('data', (data) => {
+        console.error(`[NmapProvider] Error: ${data.toString()}`);
+      });
+
+      nmapProcess.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`nmap exited with code ${code}`));
+        } else {
+          console.log(`[NmapProvider] Scan complete. Found ${findings.length} open ports.`);
+          resolve({ status: 'success', target, findings });
+        }
+      });
+    });
   }
 }

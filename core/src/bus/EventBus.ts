@@ -36,8 +36,18 @@ export class EventBus {
    * @param eventType The type of event to listen for.
    * @param callback The function to handle the event.
    */
+  private callbackMap: WeakMap<Function, Function> = new WeakMap();
+
   public subscribe(eventType: string, callback: (event: OrionEvent) => void): void {
-    this.emitter.on(eventType, callback);
+    const safeCallback = async (event: OrionEvent) => {
+      try {
+        await callback(event);
+      } catch (err) {
+        console.error(`[EventBus] Error in subscriber for event ${eventType}:`, err);
+      }
+    };
+    this.callbackMap.set(callback, safeCallback);
+    this.emitter.on(eventType, safeCallback);
   }
 
   /**
@@ -46,6 +56,12 @@ export class EventBus {
    * @param callback The function to remove.
    */
   public unsubscribe(eventType: string, callback: (event: OrionEvent) => void): void {
-    this.emitter.off(eventType, callback);
+    const safeCallback = this.callbackMap.get(callback) as (...args: any[]) => void;
+    if (safeCallback) {
+      this.emitter.off(eventType, safeCallback);
+      this.callbackMap.delete(callback);
+    } else {
+      this.emitter.off(eventType, callback);
+    }
   }
 }

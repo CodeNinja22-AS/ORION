@@ -1,63 +1,93 @@
-import { exec } from 'child_process';
-import * as util from 'util';
-import { IProvider, ProviderMetadata, ProviderStats } from '../IProvider';
-import { Capability } from '../../capabilities/CapabilityRegistry';
+import { IPlugin, PluginContext, OrionEvent, OrionEventType } from '../../interfaces/IPlugin';
+import { EventBus } from '../../bus/EventBus';
+import { spawn } from 'child_process';
+import readline from 'readline';
 
-const execAsync = util.promisify(exec);
+export class AmassProvider implements IPlugin {
+  public id = 'amass-discovery';
+  public name = 'OWASP Amass';
+  public version = '1.0.0';
+  public type = 'DISCOVERY' as const;
 
-export class AmassProvider implements IProvider {
-  public metadata: ProviderMetadata = {
-    id: 'amass-discovery-01',
-    displayName: 'OWASP Amass',
-    version: '1.0.0',
-    description: 'In-depth attack surface mapping and asset discovery.',
-    author: 'O.R.I.O.N. Core',
-    priority: 20
-  };
+  private eventBus = EventBus.getInstance();
 
-  public capabilities = [Capability.ASSET_DISCOVERY, Capability.DNS_INTELLIGENCE];
-  public status: 'ACTIVE' | 'DISABLED' | 'UNAVAILABLE' = 'UNAVAILABLE';
-  public stats: ProviderStats = { executionCount: 0, failureCount: 0, averageRuntimeMs: 0 };
-  
-  private target!: string;
-
-  public async initialize(): Promise<void> {}
-
-  public async healthCheck(): Promise<boolean> {
-    try {
-      await execAsync('amass -version');
-      this.status = 'ACTIVE';
-      return true;
-    } catch {
-      this.status = 'UNAVAILABLE';
-      return false;
-    }
+  async initialize(context: PluginContext): Promise<void> {
+    console.log(`[AmassProvider] Initialized`);
   }
 
-  public validateConfig(config: Record<string, any>): boolean {
-    if (!config.target) return false;
-    this.target = config.target;
-    return true;
+  async start(): Promise<void> {
+    console.log(`[AmassProvider] Started`);
   }
 
-  public async execute(context: Record<string, any>): Promise<any> {
-    if (this.status !== 'ACTIVE') throw new Error('Amass is unavailable on this host.');
-    console.log(`[AmassProvider] Running enum on ${this.target}`);
-    const start = Date.now();
-    try {
-      // Mocking execution for safety in architecture scaffolding
-      // In production: amass enum -d ${this.target} -json out.json
-      const { stdout } = await execAsync(`echo '{"name": "${this.target}", "domain": "${this.target}", "addresses": []}'`);
-      this.stats.executionCount++;
-      this.stats.averageRuntimeMs = (this.stats.averageRuntimeMs + (Date.now() - start)) / 2;
+  async stop(): Promise<void> {
+    console.log(`[AmassProvider] Stopped`);
+  }
+
+  getSupportedEvents(): string[] {
+    return [];
+  }
+
+  async handleEvent(event: OrionEvent): Promise<void> {}
+
+  private validateTarget(target: string): boolean {
+    const regex = /^[a-zA-Z0-9.-]+$/;
+    return regex.test(target);
+  }
+
+  async execute(config: Record<string, any>): Promise<any> {
+    const target = config.target;
+    if (!target) throw new Error('Target is required');
+    if (!this.validateTarget(target)) throw new Error('Invalid target format');
+
+    console.log(`[AmassProvider] Initiating real scan against target: ${target}...`);
+    
+    return new Promise((resolve, reject) => {
+      // Use spawn instead of exec to prevent SSRF
+      const amassProcess = spawn('amass', ['enum', '-d', target]);
+      const findings: any[] = [];
+      const rl = readline.createInterface({ input: amassProcess.stdout });
+
+      rl.on('line', (line) => {
+        // Send raw output for AI Feed stream
+        this.eventBus.publish({
+          type: OrionEventType.FINDING_REPORTED,
+          timestamp: new Date(),
+          source: this.id,
+          payload: { target, log: line }
+        });
+
+        // Basic domain extraction
+        if (line.includes(target) && !line.includes('Starting')) {
+          findings.push({ domain: line });
+          
+          this.eventBus.publish({
+            type: OrionEventType.ASSET_DISCOVERED,
+            timestamp: new Date(),
+            source: this.id,
+            payload: {
+              target,
+              subdomain: line
+            }
+          });
+        }
+      });
+
+      amassProcess.stderr.on('data', (data) => {
+        console.error(`[AmassProvider] Error: ${data.toString()}`);
+      });
+
+      amassProcess.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`amass exited with code ${code}`));
+        } else {
+          console.log(`[AmassProvider] Scan complete. Found ${findings.length} subdomains.`);
+          resolve({ status: 'success', target, findings });
+        }
+      });
       
-      return { rawData: stdout, status: 'SUCCESS' };
-    } catch (e: any) {
-      this.stats.failureCount++;
-      return { status: 'FAILED', error: e.message };
-    }
+      amassProcess.on('error', (err) => {
+        reject(new Error(`Failed to start amass: ${err.message}. Is it installed?`));
+      });
+    });
   }
-
-  public async cancel(): Promise<void> {}
-  public async cleanup(): Promise<void> {}
 }

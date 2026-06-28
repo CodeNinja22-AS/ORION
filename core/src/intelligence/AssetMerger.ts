@@ -30,7 +30,19 @@ export class AssetMerger {
         where: { id: existing.id },
         data: {
           lastSeen: new Date(),
-          metadata: { ...(existing.metadata as object), ...assetData.metadata }
+          metadata: (() => {
+            let parsedExisting = {};
+            try {
+              if (existing.metadata && typeof existing.metadata === 'string') {
+                parsedExisting = JSON.parse(existing.metadata);
+              }
+            } catch (e) {}
+            let parsedNew = assetData.metadata || {};
+            if (typeof parsedNew === 'string') {
+              try { parsedNew = JSON.parse(parsedNew); } catch (e) { parsedNew = {}; }
+            }
+            return JSON.stringify({ ...parsedExisting, ...parsedNew });
+          })()
         }
       });
       return existing;
@@ -42,7 +54,7 @@ export class AssetMerger {
         workspaceId,
         type: assetData.type,
         value: assetData.value,
-        metadata: assetData.metadata
+        metadata: typeof assetData.metadata === 'object' ? JSON.stringify(assetData.metadata) : assetData.metadata || '{}'
       }
     });
 

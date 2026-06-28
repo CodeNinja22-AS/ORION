@@ -1,103 +1,153 @@
-import { CapabilityRegistry, Capability } from '../capabilities/CapabilityRegistry';
-import { IProvider } from '../providers/IProvider';
+import { ServiceRegistry } from '../registry/ServiceRegistry';
+import { IPlugin } from '../interfaces/IPlugin';
+import { EventBus } from '../bus/EventBus';
+import { OrionEventType } from '../interfaces/IPlugin';
+import * as fastq from 'fastq';
+import type { queueAsPromised } from 'fastq';
 import crypto from 'crypto';
+import { PrismaClient } from '@prisma/client';
 
 export interface ExecutionJobData {
-  capability: Capability;
-  context: Record<string, any>;
-  providerId?: string; // Optional: force a specific provider
-}
-
-interface LocalJob {
   id: string;
-  data: ExecutionJobData;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
-  error?: Error;
+  providerId: string;
+  context: Record<string, any>;
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 }
 
-export class ExecutionEngine {
-  private static instance: ExecutionEngine;
-  private queue: LocalJob[] = [];
-  private isProcessing = false;
-  private intervalId?: NodeJS.Timeout;
+export class ExecutionEngine implements IPlugin {
+  public id = 'execution-engine';
+  public name = 'Execution Engine';
+  public version = '1.0.0';
+  public type = 'INTELLIGENCE' as const;
 
-  private constructor() {
-    // Simple local polling loop to simulate worker (every 1 second)
-    this.intervalId = setInterval(() => this.processNextJob(), 1000);
+  private queue!: queueAsPromised<ExecutionJobData>;
+  private eventBus = EventBus.getInstance();
+  private registry = ServiceRegistry.getInstance();
+  private prisma = new PrismaClient();
+
+  public async initialize(context: any): Promise<void> {
+    const concurrency = 5; // Allow 5 concurrent provider executions
+    this.queue = fastq.promise(this.worker.bind(this), concurrency);
+    console.log(`[ExecutionEngine] Initialized with concurrency ${concurrency}`);
+
+    // Load PENDING jobs from database on startup
+    const pendingJobs = await this.prisma.job.findMany({
+      where: { status: 'PENDING' }
+    });
+
+    for (const job of pendingJobs) {
+      console.log(`[ExecutionEngine] Resuming pending job ${job.id}`);
+      this.queue.push({
+        id: job.id,
+        providerId: job.providerId,
+        context: { target: job.target },
+        status: 'PENDING'
+      }).catch(err => {
+        console.error(`[ExecutionEngine] Resumed job ${job.id} failed in queue:`, err);
+      });
+    }
   }
 
-  public static getInstance(): ExecutionEngine {
-    if (!ExecutionEngine.instance) {
-      ExecutionEngine.instance = new ExecutionEngine();
+  public async start(): Promise<void> {
+    console.log('[ExecutionEngine] Started.');
+  }
+
+  public async stop(): Promise<void> {
+    console.log('[ExecutionEngine] Stopping, waiting for queue to drain...');
+    if (this.queue && !this.queue.idle()) {
+      await this.queue.drained();
     }
-    return ExecutionEngine.instance;
+    await this.prisma.$disconnect();
+    console.log('[ExecutionEngine] Stopped.');
+  }
+
+  public getSupportedEvents(): string[] {
+    return [OrionEventType.TASK_QUEUED];
+  }
+
+  public async handleEvent(event: any): Promise<void> {
+    if (event.type === OrionEventType.TASK_QUEUED) {
+      this.queueJob(event.payload);
+    }
   }
 
   /**
-   * Enqueue a task based on capability
+   * Enqueue a task for a specific provider
    */
-  public async submitTask(capability: Capability, context: Record<string, any>, providerId?: string): Promise<string> {
-    const job: LocalJob = {
-      id: crypto.randomUUID(),
-      data: { capability, context, providerId },
-      status: 'pending'
-    };
+  public async queueJob(data: ExecutionJobData): Promise<void> {
+    if (!data.id) data.id = crypto.randomUUID();
+    data.status = 'PENDING';
     
-    this.queue.push(job);
-    console.log(`[ExecutionEngine] Enqueued task for ${capability}, Job ID: ${job.id}`);
+    // Save job to db
+    await this.prisma.job.create({
+      data: {
+        id: data.id,
+        providerId: data.providerId,
+        target: data.context.target || JSON.stringify(data.context),
+        status: data.status,
+      }
+    });
+
+    console.log(`[ExecutionEngine] Enqueued job ${data.id} for provider ${data.providerId}`);
     
-    // Trigger immediate processing attempt
-    setImmediate(() => this.processNextJob());
-    
-    return job.id;
+    // Push to fastq
+    this.queue.push(data).catch(err => {
+      console.error(`[ExecutionEngine] Job ${data.id} failed in queue:`, err);
+    });
   }
 
-  private async processNextJob() {
-    if (this.isProcessing) return; // Prevent concurrent processing in this simple queue
+  private async worker(job: ExecutionJobData): Promise<void> {
+    console.log(`[ExecutionEngine] Worker processing job ${job.id}`);
+    job.status = 'PROCESSING';
     
-    const nextJobIndex = this.queue.findIndex(j => j.status === 'pending');
-    if (nextJobIndex === -1) return;
-
-    this.isProcessing = true;
-    const job = this.queue[nextJobIndex];
-    job.status = 'processing';
-
+    await this.prisma.job.update({
+      where: { id: job.id },
+      data: { status: 'RUNNING' }
+    });
+    
     try {
-      const result = await this.executeJob(job);
-      job.status = 'completed';
+      const provider = this.registry.get(job.providerId) as any;
+      if (!provider) {
+        throw new Error(`Provider ${job.providerId} not found in ServiceRegistry`);
+      }
+
+      if (typeof provider.execute !== 'function') {
+        throw new Error(`Provider ${job.providerId} does not implement execute()`);
+      }
+
+      // Execute the provider
+      const result = await provider.execute(job.context.config || job.context);
+      
+      job.status = 'COMPLETED';
+      await this.prisma.job.update({
+        where: { id: job.id },
+        data: { status: 'COMPLETED', result: JSON.stringify(result) }
+      });
+
       console.log(`[ExecutionEngine] Job ${job.id} completed successfully.`);
-      // TODO: EventBus emit completion
+      
+      this.eventBus.publish({
+        type: OrionEventType.TASK_COMPLETED,
+        source: this.id,
+        timestamp: new Date(),
+        payload: { jobId: job.id, result }
+      });
+      
     } catch (err: any) {
-      job.status = 'failed';
-      job.error = err;
-      console.log(`[ExecutionEngine] Job ${job.id} failed: ${err.message}`);
-      // TODO: EventBus emit failure
-    } finally {
-      this.isProcessing = false;
-      // Trigger next job immediately if any
-      setImmediate(() => this.processNextJob());
+      job.status = 'FAILED';
+      await this.prisma.job.update({
+        where: { id: job.id },
+        data: { status: 'FAILED', error: err.message }
+      });
+      console.error(`[ExecutionEngine] Job ${job.id} failed: ${err.message}`);
+      
+      this.eventBus.publish({
+        type: OrionEventType.TASK_FAILED,
+        source: this.id,
+        timestamp: new Date(),
+        payload: { jobId: job.id, error: err.message }
+      });
+      throw err;
     }
-  }
-
-  private async executeJob(job: LocalJob): Promise<any> {
-    const registry = CapabilityRegistry.getInstance();
-    const providers = registry.getProvidersForCapability(job.data.capability);
-
-    if (!providers || providers.length === 0) {
-      throw new Error(`No providers registered for capability: ${job.data.capability}`);
-    }
-
-    const selectedProviderId = job.data.providerId || providers[0];
-    console.log(`[ExecutionEngine] Processing job ${job.id} using provider ${selectedProviderId}`);
-    
-    // Placeholder execution logic
-    return { status: 'success', provider: selectedProviderId, executedCapability: job.data.capability };
-  }
-
-  public async shutdown() {
-    if (this.intervalId) {
-      clearInterval(this.intervalId);
-    }
-    console.log('[ExecutionEngine] Shut down local queue.');
   }
 }

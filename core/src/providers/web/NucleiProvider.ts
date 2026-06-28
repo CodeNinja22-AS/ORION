@@ -1,9 +1,6 @@
-import { exec } from 'child_process';
-import * as util from 'util';
+import { spawn } from 'child_process';
 import { IProvider, ProviderMetadata, ProviderStats } from '../IProvider';
 import { Capability } from '../../capabilities/CapabilityRegistry';
-
-const execAsync = util.promisify(exec);
 
 export class NucleiProvider implements IProvider {
   public metadata: ProviderMetadata = {
@@ -24,36 +21,65 @@ export class NucleiProvider implements IProvider {
   public async initialize(): Promise<void> {}
 
   public async healthCheck(): Promise<boolean> {
-    try {
-      await execAsync('nuclei -version');
-      this.status = 'ACTIVE';
-      return true;
-    } catch {
-      this.status = 'UNAVAILABLE';
-      return false;
-    }
+    return new Promise((resolve) => {
+      const p = spawn('nuclei', ['-version']);
+      p.on('close', (code) => {
+        if (code === 0) {
+          this.status = 'ACTIVE';
+          resolve(true);
+        } else {
+          this.status = 'UNAVAILABLE';
+          resolve(false);
+        }
+      });
+      p.on('error', () => {
+        this.status = 'UNAVAILABLE';
+        resolve(false);
+      });
+    });
   }
 
   public validateConfig(config: Record<string, any>): boolean {
     if (!config.target) return false;
+    
+    // Basic regex validation to prevent injection on target string
+    if (!/^https?:\/\/[a-zA-Z0-9.-_]+(:\d+)?(\/.*)?$/.test(config.target)) return false;
+    
     this.target = config.target;
     return true;
   }
 
   public async execute(context: Record<string, any>): Promise<any> {
     if (this.status !== 'ACTIVE') throw new Error('Nuclei is unavailable on this host.');
+    if (!this.validateConfig(context)) throw new Error('Invalid target format');
+
     console.log(`[NucleiProvider] Scanning ${this.target}`);
     const start = Date.now();
-    try {
-      // In production: nuclei -u ${this.target} -json-export out.json
-      const { stdout } = await execAsync(`echo '{"template-id": "tech-detect", "host": "${this.target}"}'`);
-      this.stats.executionCount++;
-      this.stats.averageRuntimeMs = (this.stats.averageRuntimeMs + (Date.now() - start)) / 2;
-      return { rawData: stdout, status: 'SUCCESS' };
-    } catch (e: any) {
-      this.stats.failureCount++;
-      return { status: 'FAILED', error: e.message };
-    }
+    
+    return new Promise((resolve, reject) => {
+      const child = spawn('nuclei', ['-u', this.target, '-json-export', 'out.json']);
+      let output = '';
+      
+      child.stdout.on('data', (data) => output += data.toString());
+      child.stderr.on('data', (data) => output += data.toString());
+
+      child.on('close', (code) => {
+        this.stats.executionCount++;
+        this.stats.averageRuntimeMs = (this.stats.averageRuntimeMs + (Date.now() - start)) / 2;
+        
+        if (code === 0) {
+          resolve({ status: 'COMPLETED', raw: output });
+        } else {
+          this.stats.failureCount++;
+          reject(new Error(`Nuclei failed with exit code ${code}: ${output}`));
+        }
+      });
+
+      child.on('error', (err) => {
+        this.stats.failureCount++;
+        reject(err);
+      });
+    });
   }
 
   public async cancel(): Promise<void> {}

@@ -7,6 +7,14 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 model Workspace {
   id          String   @id @default(uuid())
   name        String
@@ -31,6 +39,8 @@ model Scope {
   isExcluded  Boolean   @default(false)
   
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  
+  @@index([workspaceId])
 }
 
 model Asset {
@@ -47,6 +57,8 @@ model Asset {
   findings    Finding[]
   services    Service[]
   hosts       Host[]
+  
+  @@index([workspaceId])
 }
 
 model Host {
@@ -57,6 +69,8 @@ model Host {
   metadata    String?
   
   asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
 }
 
 model Service {
@@ -71,6 +85,8 @@ model Service {
   
   asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
   technologies Technology[]
+
+  @@index([assetId])
 }
 
 model Technology {
@@ -81,6 +97,8 @@ model Technology {
   category    String?
   
   service     Service   @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
 }
 
 model Finding {
@@ -98,6 +116,10 @@ model Finding {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   asset       Asset?    @relation(fields: [assetId], references: [id], onDelete: SetNull)
   evidence    Evidence[]
+
+  @@index([workspaceId])
+  @@index([assetId])
+  @@index([status])
 }
 
 model Evidence {
@@ -107,6 +129,8 @@ model Evidence {
   content     String
   
   finding     Finding   @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([findingId])
 }
 
 model Report {
@@ -118,6 +142,8 @@ model Report {
   contentUri  String
   
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }
 
 model Plugin {
@@ -138,10 +164,25 @@ model EventLog {
   timestamp   DateTime  @default(now())
   
   workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
 }
 
 model Configuration {
   key         String    @id
   value       String
   updatedAt   DateTime  @updatedAt
+}
+
+model Job {
+  id          String    @id
+  providerId  String
+  target      String
+  status      String    @default("PENDING") // PENDING, RUNNING, COMPLETED, FAILED
+  result      String?
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@index([status])
 }

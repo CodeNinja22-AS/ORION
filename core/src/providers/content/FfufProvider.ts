@@ -1,9 +1,6 @@
-import { exec } from 'child_process';
-import * as util from 'util';
+import { spawn } from 'child_process';
 import { IProvider, ProviderMetadata, ProviderStats } from '../IProvider';
 import { Capability } from '../../capabilities/CapabilityRegistry';
-
-const execAsync = util.promisify(exec);
 
 export class FfufProvider implements IProvider {
   public metadata: ProviderMetadata = {
@@ -25,18 +22,30 @@ export class FfufProvider implements IProvider {
   public async initialize(): Promise<void> {}
 
   public async healthCheck(): Promise<boolean> {
-    try {
-      await execAsync('ffuf -V');
-      this.status = 'ACTIVE';
-      return true;
-    } catch {
-      this.status = 'UNAVAILABLE';
-      return false;
-    }
+    return new Promise((resolve) => {
+      const p = spawn('ffuf', ['-V']);
+      p.on('close', (code) => {
+        if (code === 0) {
+          this.status = 'ACTIVE';
+          resolve(true);
+        } else {
+          this.status = 'UNAVAILABLE';
+          resolve(false);
+        }
+      });
+      p.on('error', () => {
+        this.status = 'UNAVAILABLE';
+        resolve(false);
+      });
+    });
   }
 
   public validateConfig(config: Record<string, any>): boolean {
     if (!config.target || !config.wordlist) return false;
+    
+    // Basic regex validation to prevent injection on target string
+    if (!/^https?:\/\/[a-zA-Z0-9.-_]+(:\d+)?(\/.*)?$/.test(config.target)) return false;
+    
     this.target = config.target;
     this.wordlist = config.wordlist;
     return true;
@@ -44,17 +53,33 @@ export class FfufProvider implements IProvider {
 
   public async execute(context: Record<string, any>): Promise<any> {
     if (this.status !== 'ACTIVE') throw new Error('Ffuf is unavailable.');
+    if (!this.validateConfig(context)) throw new Error('Invalid target format');
+
     const start = Date.now();
-    try {
-      // In production: ffuf -u ${this.target}/FUZZ -w ${this.wordlist} -o out.json
-      const { stdout } = await execAsync(`echo '{"results": []}'`);
-      this.stats.executionCount++;
-      this.stats.averageRuntimeMs = (this.stats.averageRuntimeMs + (Date.now() - start)) / 2;
-      return { rawData: stdout, status: 'SUCCESS' };
-    } catch (e: any) {
-      this.stats.failureCount++;
-      return { status: 'FAILED', error: e.message };
-    }
+    return new Promise((resolve, reject) => {
+      const child = spawn('ffuf', ['-u', `${this.target}/FUZZ`, '-w', this.wordlist, '-o', 'out.json', '-of', 'json']);
+      let output = '';
+      
+      child.stdout.on('data', (data) => output += data.toString());
+      child.stderr.on('data', (data) => output += data.toString());
+
+      child.on('close', (code) => {
+        this.stats.executionCount++;
+        this.stats.averageRuntimeMs = (this.stats.averageRuntimeMs + (Date.now() - start)) / 2;
+        
+        if (code === 0) {
+          resolve({ status: 'COMPLETED', raw: output });
+        } else {
+          this.stats.failureCount++;
+          reject(new Error(`Ffuf failed with exit code ${code}: ${output}`));
+        }
+      });
+
+      child.on('error', (err) => {
+        this.stats.failureCount++;
+        reject(err);
+      });
+    });
   }
 
   public async cancel(): Promise<void> {}

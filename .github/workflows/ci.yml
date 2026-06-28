@@ -1,0 +1,52 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main", "develop" ]
+  pull_request:
+    branches: [ "main", "develop" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies (core)
+      working-directory: ./core
+      run: npm ci
+
+    - name: Generate Prisma Client (core)
+      working-directory: ./core
+      run: npx prisma generate
+
+    - name: Lint (core)
+      working-directory: ./core
+      run: npm run lint
+
+    - name: Test (core)
+      working-directory: ./core
+      run: npm test
+
+    - name: Install dependencies (frontend)
+      working-directory: ./frontend
+      run: npm ci
+
+    - name: Lint (frontend)
+      working-directory: ./frontend
+      run: npm run lint
+
+    - name: Build (frontend)
+      working-directory: ./frontend
+      run: npm run build
